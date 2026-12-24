@@ -1,0 +1,20 @@
+Class imbalance
+The numbers: 172,950 labeled wafers. none has 147,431 (85.2%). The 8 defect classes together have 25,519. Near-full has 149, about 1,000 times fewer than none.
+Why accuracy misleads: a model that always predicts none scores about 85% accuracy and catches zero defects. In inspection, a missed defect costs far more than a false alarm.
+What to report instead:
+Per-class precision, recall and F1.
+Macro-F1, the average of the per-class F1 scores, so rare classes count as much as none.
+PR-AUC, which is more informative than ROC-AUC when positives are rare.
+What we do about it (tomorrow): class-weighted loss, undersampling none, and focal loss. We compare all three in one table.
+Rule for fixing it: apply these only to the training set. The validation and test sets must keep the real class proportions, otherwise the scores don't reflect real use.
+Why stratified splits: they keep each class at about 70/15/15, so every class appears in all three splits.
+Caveat: the test set has only 22 Near-full wafers. A score for that class is noisy, so don't over-trust a single number.
+Resizing to 64×64
+The problem: the wafer maps come in 346 different grid sizes, mostly 25 to 44 cells per side. A CNN needs one fixed input size.
+The choice: I resized every map to 64×64 with nearest-neighbor interpolation (cv2.INTER_NEAREST).
+Why nearest-neighbor: the values are categories (0 is outside the wafer, 1 is a working die, 2 is a failed die). Bilinear would average a 1 and a 2 into 1.5, which means nothing and blurs sharp defect patterns. Nearest-neighbor only copies existing values, so the output stays exactly 0, 1, 2.
+Trade-offs:
+Some wafers have rectangular dies, so resizing slightly distorts their shape.
+Upscaling makes cells blocky, with some copied into 2×2 blocks and some into 3×3.
+Any map larger than 64 cells loses some cells. Thin defects like scratches are most at risk, so I'll check this in the failure cases.
+Result: X has shape (172950, 64, 64) as uint8, with labels as IDs 0 to 8, saved to Drive.
