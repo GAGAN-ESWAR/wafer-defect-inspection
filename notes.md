@@ -18,3 +18,8 @@ Some wafers have rectangular dies, so resizing slightly distorts their shape.
 Upscaling makes cells blocky, with some copied into 2×2 blocks and some into 3×3.
 Any map larger than 64 cells loses some cells. Thin defects like scratches are most at risk, so I'll check this in the failure cases.
 Result: X has shape (172950, 64, 64) as uint8, with labels as IDs 0 to 8, saved to Drive.
+
+
+Baseline CNN (3 conv layers, about 549k parameters) reached val macro-F1 0.819 with 96.8% accuracy, so accuracy hides the weak rare classes.
+Full inverse-frequency weights over-predicted rare classes (macro-F1 0.750). Sqrt weights and focal loss matched the baseline (0.814), and undersampling overfit (0.769).
+Scratch is the weak class (recall 0.25, with 51% predicted as none), so rebalancing isn't enough. Next I'll try flip and rotation augmentation and look at the resized scratches.
