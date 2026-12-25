@@ -5,7 +5,7 @@ What to report instead:
 Per-class precision, recall and F1.
 Macro-F1, the average of the per-class F1 scores, so rare classes count as much as none.
 PR-AUC, which is more informative than ROC-AUC when positives are rare.
-What we do about it (tomorrow): class-weighted loss, undersampling none, and focal loss. We compare all three in one table.
+What we do about it: class-weighted loss, undersampling none, and focal loss. We compare all three in one table.
 Rule for fixing it: apply these only to the training set. The validation and test sets must keep the real class proportions, otherwise the scores don't reflect real use.
 Why stratified splits: they keep each class at about 70/15/15, so every class appears in all three splits.
 Caveat: the test set has only 22 Near-full wafers. A score for that class is noisy, so don't over-trust a single number.
