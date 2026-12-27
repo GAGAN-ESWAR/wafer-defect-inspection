@@ -28,3 +28,8 @@ Scratch is the weak class (recall 0.25, with 51% predicted as none), so rebalanc
 The autoencoder trained on normal wafers only reached test AUROC 0.794. Near-full and Random are near 1.0, and Scratch is at chance (0.51).
 Lower training MSE didn't improve AUROC (the best was epoch 1), because the model gets better at reconstructing defects too. Its output is basically a generic healthy wafer, so the score mostly counts failed dies.
 Some normal wafers with unusual die layouts get very high error, which causes false alarms. Ideas to try: a different latent size, masking the empty corners, scoring connected clusters of failed dies instead of the average error.
+
+
+Batch-hard triplet loss with margin 0.2 collapsed: the loss stuck near 0.18 and the average distance between classes was only 0.08, so the margin was larger than the whole embedding spread.
+Fixed it with a soft-margin loss (softplus) and a lower learning rate (1e-4). Between-class distance rose to 0.70.
+The t-SNE on validation wafers shows Edge-Ring, Random, Near-full and Donut clustering, while Loc, Edge-Loc, Scratch and none overlap.
