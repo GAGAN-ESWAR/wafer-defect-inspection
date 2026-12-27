@@ -23,3 +23,8 @@ Result: X has shape (172950, 64, 64) as uint8, with labels as IDs 0 to 8, saved 
 Baseline CNN (3 conv layers, about 549k parameters) reached val macro-F1 0.819 with 96.8% accuracy, so accuracy hides the weak rare classes.
 Full inverse-frequency weights over-predicted rare classes (macro-F1 0.750). Sqrt weights and focal loss matched the baseline (0.814), and undersampling overfit (0.769).
 Scratch is the weak class (recall 0.25, with 51% predicted as none), so rebalancing isn't enough. Next I'll try flip and rotation augmentation and look at the resized scratches.
+
+
+The autoencoder trained on normal wafers only reached test AUROC 0.794. Near-full and Random are near 1.0, and Scratch is at chance (0.51).
+Lower training MSE didn't improve AUROC (the best was epoch 1), because the model gets better at reconstructing defects too. Its output is basically a generic healthy wafer, so the score mostly counts failed dies.
+Some normal wafers with unusual die layouts get very high error, which causes false alarms. Ideas to try: a different latent size, masking the empty corners, scoring connected clusters of failed dies instead of the average error.
