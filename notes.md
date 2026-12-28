@@ -37,3 +37,8 @@ The t-SNE on validation wafers shows Edge-Ring, Random, Near-full and Donut clus
 Triplet-trained embeddings (macro R@1 0.544) did not clearly beat raw ImageNet ResNet18 features (0.540), so the training added little. Local defects (Loc, Edge-Loc, Scratch) retrieve worst.
 Overall Recall@1 (0.902) is dominated by none (85% of queries), so I report macro and per-class numbers.
 IVF search was about 40 times faster than exact (0.77 s vs 32 s) with unchanged class recall. Its overlap with the exact top-10 is low because many neighbors are near-ties.
+
+
+Embedding size (128, 256, 512) and margin (0.1, 0.2, 0.5) made no difference beyond run-to-run noise. The soft margin was slightly better at larger K.
+Margin 0.2 trains fine at learning rate 1e-4, so the earlier collapse was caused by the high learning rate (1e-3).
+A weighted cross-entropy classifier's 128-d embeddings beat every triplet variant by about 0.25 macro Recall@1 (0.810 vs 0.559) and verify better (AUROC 0.976 vs 0.820). I'll use the classifier as the embedding model.
