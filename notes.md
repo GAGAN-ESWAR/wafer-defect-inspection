@@ -42,3 +42,8 @@ IVF search was about 40 times faster than exact (0.77 s vs 32 s) with unchanged 
 Embedding size (128, 256, 512) and margin (0.1, 0.2, 0.5) made no difference beyond run-to-run noise. The soft margin was slightly better at larger K.
 Margin 0.2 trains fine at learning rate 1e-4, so the earlier collapse was caused by the high learning rate (1e-3).
 A weighted cross-entropy classifier's 128-d embeddings beat every triplet variant by about 0.25 macro Recall@1 (0.810 vs 0.559) and verify better (AUROC 0.976 vs 0.820). I'll use the classifier as the embedding model.
+
+
+The demo needs only inference, so it runs on a CPU. Embedding the 24k-wafer gallery took about 14 minutes on the CPU, so I saved it to Drive.
+An Edge-Ring example was classified as Edge-Loc (0.94) and its neighbors were a mix of both classes, so these two classes overlap.
+Top neighbor similarity of 1.0 suggests near-duplicate wafers. My split is random by wafer, not by lot, so sibling wafers may sit in both train and validation, and my validation numbers may be optimistic.
