@@ -1,8 +1,8 @@
 # Wafer Defect Inspection with Embeddings (WM-811K)
 
-Classification, anomaly detection and similarity retrieval of semiconductor wafer maps, built step by step on the WM-811K dataset. The project compares a supervised CNN, several class-imbalance fixes, an autoencoder anomaly detector, and triplet-loss embeddings with FAISS retrieval.
+Classification, anomaly detection and similarity retrieval of semiconductor wafer maps, built step by step on the WM-811K dataset. The project compares a supervised CNN, several class-imbalance fixes, an autoencoder anomaly detector, and two ways of learning embeddings (triplet loss and a weighted-cross-entropy classifier), evaluated with FAISS-style retrieval and a same-or-different verification test.
 
-**Status:** work in progress. All numbers below are on the **validation** set unless stated otherwise. The test set has been used only once so far (autoencoder AUROC) and is otherwise held back for the final chosen model. Ablations, a verification test and a demo are still to come (see the end).
+**Status:** work in progress. All numbers below are on the **validation** set unless stated otherwise. The test set has been used only once so far (autoencoder AUROC) and is otherwise held back for the final chosen model. Ablations and a verification test are done (section 5). The demo and the final test-set evaluation are still to come (see the end).
 
 ## Problem
 
@@ -127,23 +127,69 @@ Overall Recall@1 is 0.902 but it is dominated by `none` (85% of queries), so mac
 - The triplet training did not clearly beat off-the-shelf pretrained features. Likely reasons: short training from random weights, a noisy batch-hard loss, noisy labels for subtle classes, and a gallery that is 85% `none`.
 - **Approximate search:** an IVF index with 256 cells took 0.77 s at `nprobe=1` against 32 s for exact search on the same CPU (about 40x faster), with unchanged class-level macro recall (R@1 0.548 vs 0.544, R@10 0.678 vs 0.675). The overlap with the exact top-10 is low (0.19 at `nprobe=1`) because thousands of `none` embeddings are near-ties, so class recall is the more meaningful measure.
 
+## 5. Ablations and verification test
+
+**Setup:** validation set, gallery = training wafers, one seed per run, the same 3,000 training steps (15 epochs of 200 steps for the triplet runs) and the same retrieval scoring. Repeating the reference configuration gave macro Recall@1 of 0.544 and then 0.559, so **differences below about 0.02 are not meaningful**.
+
+| Experiment | Macro R@1 | Macro R@5 | Macro R@10 |
+|---|---|---|---|
+| Triplet, soft margin, 128-d | 0.559 | 0.632 | 0.672 |
+| Triplet, soft margin, 256-d | 0.539 | 0.611 | 0.646 |
+| Triplet, soft margin, 512-d | 0.561 | 0.637 | 0.675 |
+| Triplet, margin 0.1 | 0.536 | 0.591 | 0.618 |
+| Triplet, margin 0.2 | 0.547 | 0.603 | 0.632 |
+| Triplet, margin 0.5 | 0.537 | 0.592 | 0.620 |
+| **Weighted cross-entropy classifier, 128-d** | **0.810** | **0.907** | **0.937** |
+
+**Findings**
+
+- **Embedding size** (128, 256, 512) made no difference beyond noise, so 128 is the choice: its index is four times smaller than the 512-d one.
+- **Margin** values 0.1, 0.2 and 0.5 are within about 0.01 of each other at Recall@1. For most anchors the batch-hard triplet is violated by a wide gap, so the margin only changes the few almost-satisfied ones. The soft margin was about 0.04 to 0.05 better at Recall@5 and @10.
+- **The earlier collapse was caused by the learning rate.** Margin 0.2 trains normally at learning rate 1e-4, while the collapsed run used the same margin at 1e-3 (single seed).
+- **A plain weighted-cross-entropy classifier beat every triplet variant.** Using the 128-number layer of a ResNet18 trained with square-root class weights as the embedding gave macro Recall@1 0.810 against 0.559. Recall@1 for the hard classes: Edge-Loc 0.751 vs 0.162, Loc 0.664 vs 0.152, Scratch 0.525 vs 0.084. This comparison is not perfectly controlled (the classifier used learning rate 1e-3 and natural batches, the triplet runs used 1e-4 and class-balanced batches), but the gap is far larger than the run-to-run noise. The ResNet18 body also handles thin defects better than the small CNN of section 1, whose Scratch recall was 0.25.
+
+**Verification test.** Given a wafer and a claimed class, 5 random reference wafers of that class are chosen from the training set. The wafer's score is its mean cosine similarity to those references, and it is accepted as "same class" above a threshold. Each of up to 500 validation queries per class gets one "same" trial (its true class) and one "different" trial (a random wrong class). The threshold is chosen on one half of the queries and accuracy is measured on the other half.
+
+| Embedding | AUROC | Accuracy |
+|---|---|---|
+| Triplet ResNet18 (128-d) | 0.820 | 0.748 |
+| Weighted-CE ResNet18 (128-d) | **0.976** | **0.920** |
+
+AUROC by true class:
+
+| Class | Triplet | Weighted CE |
+|---|---|---|
+| Center | 0.898 | 0.997 |
+| Donut | 0.947 | 0.997 |
+| Edge-Loc | 0.733 | 0.981 |
+| Edge-Ring | 0.988 | 0.997 |
+| Loc | 0.760 | 0.872 |
+| Near-full | 0.887 | 1.000 |
+| Random | 0.676 | 0.870 |
+| Scratch | 0.738 | 0.959 |
+| none | 0.714 | 0.990 |
+
+Caveats: a single random set of 5 references per class and a single seed; the "different" trials use a random wrong class, which is often an easy negative (a harder test would use the most confusable class); `Near-full` has only 23 validation queries.
+
 ## Key takeaways
 
 - Large, distinctive defects (Edge-Ring, Random, Near-full, Donut) are easy for every method.
-- Subtle, local defects (Scratch, Loc, Edge-Loc) are hard for every method: rebalancing, anomaly scoring and metric learning all struggled.
+- Subtle, local defects (Scratch, Loc, Edge-Loc) are hard for the small CNN, the autoencoder and the triplet embeddings. A ResNet18 trained as a weighted classifier handles them much better (section 5), which points to model capacity and input resolution as the limit, not class counts.
 - Accuracy and overall Recall@1 hide this because of the 85% normal class; macro-F1, PR-AUC and per-class recall do not.
-- Several results are honest negatives (aggressive class weights hurt; triplet embeddings only matched pretrained features).
+- A plain weighted-cross-entropy ResNet18 gave much better embeddings than every triplet-loss variant (macro Recall@1 0.810 vs 0.559) and verifies same-or-different with 5 references at AUROC 0.976.
+- Several results are honest negatives: aggressive class weights hurt, and triplet embeddings only matched pretrained ImageNet features and lost to the classifier. The triplet failure and its learning-rate cause are kept in the notebooks.
 
 ## Repository layout
 
 ```
-notebooks/
-  01_data_prep.ipynb        load pickle, labels, class counts, samples, splits, resize
-  02_cnn_baseline.ipynb     CNN baseline, weighted loss, undersampling, focal loss
-  03_autoencoder.ipynb      conv autoencoder, AUROC, reconstructions
-  04_embeddings.ipynb       triplet ResNet18, t-SNE, FAISS retrieval, IVF
+01_data_prep_ipynb.ipynb    load pickle, labels, class counts, samples, splits, resize
+02_cnn_baseline.ipynb       CNN baseline, weighted loss, undersampling, focal loss
+03_autoencoder.ipynb        conv autoencoder, AUROC, reconstructions
+04_embeddings.ipynb         triplet ResNet18, t-SNE, FAISS retrieval, IVF
+05-ablations.ipynb          embedding size, margin, triplet vs weighted CE, verification test
 results/                    result tables and figures
 notes.md                    what broke and why, per day
+README.md                   this file
 ```
 
 ## How to reproduce
@@ -151,7 +197,7 @@ notes.md                    what broke and why, per day
 Run in Google Colab with a T4 GPU, in notebook order.
 
 1. Notebook 01 downloads the dataset with the Kaggle API (`kaggle datasets download -d qingyi/wm811k-wafer-map`), builds the labeled set, resizes to 64x64 and saves `wafers_64.npz` and `splits.npz` to Google Drive (`wafer_project/`).
-2. Notebooks 02 to 04 load those two files. No notebook needs the 2 GB original file again.
+2. Notebooks 02 to 05 load those two files. No notebook needs the 2 GB original file again. Notebook 05 was run on a Kaggle GPU, with the two files uploaded as a private Kaggle dataset.
 3. Libraries: PyTorch, torchvision, scikit-learn, pandas, matplotlib, OpenCV, `faiss-cpu`.
 
 Data and model weights are not stored in this repository.
@@ -162,12 +208,12 @@ Data and model weights are not stored in this repository.
 - Labels are noisy: some `Edge-Loc` samples look like `none`.
 - The 64x64 nearest-neighbor resize distorts wafers with rectangular dies and may lose very thin defects (the effect on scratches has not been checked).
 - `Near-full` has only 23 validation and 22 test wafers, so its scores are noisy.
+- The triplet-vs-classifier comparison changes several things at once (loss, learning rate, batch composition), so it shows that the classifier is better in practice here, not why.
+- The verification test uses one random reference set per class and easy random negatives, so its accuracy is likely optimistic.
 - Model selection (epoch and method) used the validation set. The final chosen model will be evaluated once on the test set.
 
 ## Still to do
 
-- Ablations: embedding size (128, 256, 512), margin, triplet loss vs weighted cross-entropy, initialising from pretrained weights.
-- Verification test: given 5 reference wafers per class, decide whether a query belongs to the same class.
-- Gradio demo: upload a wafer map, get the top-5 similar wafers, an anomaly score and a predicted class.
-- Augmentation (flips and 90 degree rotations) and a look at how the resize treats scratches.
-- Final evaluation of the chosen model on the test set.
+- Gradio demo using the weighted-CE ResNet18 (top-5 similar wafers, predicted class) and the autoencoder (anomaly score).
+- Final evaluation of the chosen model on the test set (classification metrics and retrieval), run once.
+- Optional: repeat key runs with several seeds, a harder verification test with confusable negatives, initialising the embedding network from pretrained weights, flip and 90 degree rotation augmentation, and a look at how the resize treats scratches.
