@@ -1,8 +1,8 @@
 # Wafer Defect Inspection with Embeddings (WM-811K)
 
-Classification, anomaly detection and similarity retrieval of semiconductor wafer maps, built step by step on the WM-811K dataset. The project compares a supervised CNN, several class-imbalance fixes, an autoencoder anomaly detector, and two ways of learning embeddings (triplet loss and a weighted-cross-entropy classifier), evaluated with FAISS-style retrieval and a same-or-different verification test.
+Classification, anomaly detection and similarity retrieval of semiconductor wafer maps, built step by step on the WM-811K dataset. The project compares a supervised CNN, several class-imbalance fixes, an autoencoder anomaly detector, and two ways of learning embeddings (triplet loss and a weighted-cross-entropy classifier), evaluated with FAISS-style retrieval and a same-or-different verification test, and a small Gradio demo that puts the three models together.
 
-**Status:** work in progress. All numbers below are on the **validation** set unless stated otherwise. The test set has been used only once so far (autoencoder AUROC) and is otherwise held back for the final chosen model. Ablations and a verification test are done (section 5). The demo and the final test-set evaluation are still to come (see the end).
+**Status:** core work done, final evaluation still to come. All numbers below are on the **validation** set unless stated otherwise. The test set has been used only once so far (autoencoder AUROC) and is otherwise held back for the final chosen model. Ablations and the verification test (section 5) and the demo (section 6) are done. The final test-set evaluation is still to come (see the end).
 
 ## Problem
 
@@ -171,6 +171,24 @@ AUROC by true class:
 
 Caveats: a single random set of 5 references per class and a single seed; the "different" trials use a random wrong class, which is often an easy negative (a harder test would use the most confusable class); `Near-full` has only 23 validation queries.
 
+## 6. Demo
+
+A Gradio app (`06_demo.ipynb`) combines the models. Upload a wafer map image (dark = outside the wafer, gray = working die, white = failed die) or click an example, and it shows:
+
+- **Predicted class:** the top 3 classes with probabilities, from the weighted-cross-entropy ResNet18 (section 5).
+- **Top-5 similar wafers:** the 5 nearest labeled training wafers by cosine similarity in the 128-number embedding, with their class and similarity. The gallery holds 23,863 wafers: every defective training wafer plus 6,000 random normal ones, so that normal wafers (85% of the data) do not crowd out the rare classes.
+- **Anomaly score:** the autoencoder's reconstruction error (section 2), shown as the share of 3,000 normal validation wafers that have a lower error (for reference, median error 0.0167 and 99th percentile 0.0343).
+
+An uploaded image is converted back into a 0/1/2 wafer map (resized to 64x64 with nearest-neighbor, then thresholded). Converting a wafer map to an image and back returns the identical map. The built-in examples are validation wafers, one per class.
+
+![Demo, Scratch example](results/demo_scratch.png)
+
+![Demo, Edge-Ring example](results/demo_edge_ring.png)
+
+The two examples show that the anomaly score and the classifier can disagree. The Edge-Ring wafer is predicted with 100% probability, all five neighbors are Edge-Ring, and its anomaly score is higher than that of 98% of normal wafers. The Scratch wafer is also classified with confidence (96%) and all five neighbors are scratches, but its anomaly score is higher than only 33% of normal wafers: the autoencoder alone would not flag it, in line with its Scratch AUROC of 0.508 (section 2). These are two examples, not a measured result.
+
+Demo limits: the probabilities come from a class-weighted classifier and are not calibrated, and confident answers can be wrong (in one sanity check, a different validation Edge-Ring wafer was labeled Edge-Loc with probability 0.94, with mixed neighbors). The app runs in a notebook with a temporary public link; a CPU is enough, because only the one-time embedding of the gallery (about 14 minutes on a CPU) is slow, and it is saved to a file.
+
 ## Key takeaways
 
 - Large, distinctive defects (Edge-Ring, Random, Near-full, Donut) are easy for every method.
@@ -187,7 +205,8 @@ Caveats: a single random set of 5 references per class and a single seed; the "d
 03_autoencoder.ipynb        conv autoencoder, AUROC, reconstructions
 04_embeddings.ipynb         triplet ResNet18, t-SNE, FAISS retrieval, IVF
 05-ablations.ipynb          embedding size, margin, triplet vs weighted CE, verification test
-results/                    result tables and figures
+06_demo.ipynb               Gradio demo: predicted class, similar wafers, anomaly score
+results/                    result tables, figures and demo screenshots
 notes.md                    what broke and why, per day
 README.md                   this file
 ```
@@ -197,8 +216,9 @@ README.md                   this file
 Run in Google Colab with a T4 GPU, in notebook order.
 
 1. Notebook 01 downloads the dataset with the Kaggle API (`kaggle datasets download -d qingyi/wm811k-wafer-map`), builds the labeled set, resizes to 64x64 and saves `wafers_64.npz` and `splits.npz` to Google Drive (`wafer_project/`).
-2. Notebooks 02 to 05 load those two files. No notebook needs the 2 GB original file again. Notebook 05 was run on a Kaggle GPU, with the two files uploaded as a private Kaggle dataset.
-3. Libraries: PyTorch, torchvision, scikit-learn, pandas, matplotlib, OpenCV, `faiss-cpu`.
+2. Notebooks 02 to 06 load those two files. No notebook needs the 2 GB original file again. Notebook 05 was run on a Kaggle GPU, with the two files uploaded as a private Kaggle dataset.
+3. Notebook 06 also needs two saved model files: `ae.pt` (notebook 03) and `abl_weighted_ce.pt` (notebook 05, copied from Kaggle to Drive). It runs on a CPU.
+4. Libraries: PyTorch, torchvision, scikit-learn, pandas, matplotlib, OpenCV, `faiss-cpu`, `gradio`.
 
 Data and model weights are not stored in this repository.
 
@@ -210,10 +230,10 @@ Data and model weights are not stored in this repository.
 - `Near-full` has only 23 validation and 22 test wafers, so its scores are noisy.
 - The triplet-vs-classifier comparison changes several things at once (loss, learning rate, batch composition), so it shows that the classifier is better in practice here, not why.
 - The verification test uses one random reference set per class and easy random negatives, so its accuracy is likely optimistic.
+- **The split is random by wafer, not grouped by lot.** Wafers from the same lot often look alike, so near-duplicates can sit in both train and validation (in the demo, one validation wafer had a training neighbor with similarity 1.0). This could make the validation numbers optimistic, retrieval and verification most of all. The size of the effect has not been measured. The dataset has a `lotName` column, so a lot-grouped split is possible.
 - Model selection (epoch and method) used the validation set. The final chosen model will be evaluated once on the test set.
 
 ## Still to do
 
-- Gradio demo using the weighted-CE ResNet18 (top-5 similar wafers, predicted class) and the autoencoder (anomaly score).
 - Final evaluation of the chosen model on the test set (classification metrics and retrieval), run once.
-- Optional: repeat key runs with several seeds, a harder verification test with confusable negatives, initialising the embedding network from pretrained weights, flip and 90 degree rotation augmentation, and a look at how the resize treats scratches.
+- Optional: repeat the evaluation with a lot-grouped split to measure the leakage effect, repeat key runs with several seeds, a harder verification test with confusable negatives, initialising the embedding network from pretrained weights, flip and 90 degree rotation augmentation, and a look at how the resize treats scratches.
