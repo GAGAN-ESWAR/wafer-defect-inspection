@@ -33,3 +33,7 @@ Some normal wafers with unusual die layouts get very high error, which causes fa
 Batch-hard triplet loss with margin 0.2 collapsed: the loss stuck near 0.18 and the average distance between classes was only 0.08, so the margin was larger than the whole embedding spread.
 Fixed it with a soft-margin loss (softplus) and a lower learning rate (1e-4). Between-class distance rose to 0.70.
 The t-SNE on validation wafers shows Edge-Ring, Random, Near-full and Donut clustering, while Loc, Edge-Loc, Scratch and none overlap.
+
+Triplet-trained embeddings (macro R@1 0.544) did not clearly beat raw ImageNet ResNet18 features (0.540), so the training added little. Local defects (Loc, Edge-Loc, Scratch) retrieve worst.
+Overall Recall@1 (0.902) is dominated by none (85% of queries), so I report macro and per-class numbers.
+IVF search was about 40 times faster than exact (0.77 s vs 32 s) with unchanged class recall. Its overlap with the exact top-10 is low because many neighbors are near-ties.
