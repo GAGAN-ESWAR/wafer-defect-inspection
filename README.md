@@ -2,7 +2,7 @@
 
 Classification, anomaly detection and similarity retrieval of semiconductor wafer maps, built step by step on the WM-811K dataset. The project compares a supervised CNN, several class-imbalance fixes, an autoencoder anomaly detector, and two ways of learning embeddings (triplet loss and a weighted-cross-entropy classifier), evaluated with FAISS-style retrieval and a same-or-different verification test, and a small Gradio demo that puts the three models together.
 
-**Status:** core work done, final evaluation still to come. All numbers below are on the **validation** set unless stated otherwise. The test set has been used only once so far (autoencoder AUROC) and is otherwise held back for the final chosen model. Ablations and the verification test (section 5) and the demo (section 6) are done. The final test-set evaluation is still to come (see the end).
+**Status:** first version complete. Numbers in sections 1 to 5 are on the **validation** set unless stated otherwise. Section 6 is the final evaluation on the **test** set, run once per model after all choices were made, with nothing changed afterwards (the autoencoder's test AUROC is in section 2). Section 7 is the demo.
 
 ## Problem
 
@@ -146,7 +146,7 @@ Overall Recall@1 is 0.902 but it is dominated by `none` (85% of queries), so mac
 - **Embedding size** (128, 256, 512) made no difference beyond noise, so 128 is the choice: its index is four times smaller than the 512-d one.
 - **Margin** values 0.1, 0.2 and 0.5 are within about 0.01 of each other at Recall@1. For most anchors the batch-hard triplet is violated by a wide gap, so the margin only changes the few almost-satisfied ones. The soft margin was about 0.04 to 0.05 better at Recall@5 and @10.
 - **The earlier collapse was caused by the learning rate.** Margin 0.2 trains normally at learning rate 1e-4, while the collapsed run used the same margin at 1e-3 (single seed).
-- **A plain weighted-cross-entropy classifier beat every triplet variant.** Using the 128-number layer of a ResNet18 trained with square-root class weights as the embedding gave macro Recall@1 0.810 against 0.559. Recall@1 for the hard classes: Edge-Loc 0.751 vs 0.162, Loc 0.664 vs 0.152, Scratch 0.525 vs 0.084. This comparison is not perfectly controlled (the classifier used learning rate 1e-3 and natural batches, the triplet runs used 1e-4 and class-balanced batches), but the gap is far larger than the run-to-run noise. The ResNet18 body also handles thin defects better than the small CNN of section 1, whose Scratch recall was 0.25.
+- **A plain weighted-cross-entropy classifier beat every triplet variant.** Using the 128-number layer of a ResNet18 trained with square-root class weights as the embedding gave macro Recall@1 0.810 against 0.559. Recall@1 for the hard classes: Edge-Loc 0.751 vs 0.162, Loc 0.664 vs 0.152, Scratch 0.525 vs 0.084. This comparison is not perfectly controlled (the classifier used learning rate 1e-3 and natural batches, the triplet runs used 1e-4 and class-balanced batches), but the gap is far larger than the run-to-run noise. The ResNet18's nearest-neighbor lookup also finds more scratches than the small CNN of section 1 (Scratch recall 0.25), but recall alone ignores false alarms, and the classification results in section 6 show that this model over-calls rare classes.
 
 **Verification test.** Given a wafer and a claimed class, 5 random reference wafers of that class are chosen from the training set. The wafer's score is its mean cosine similarity to those references, and it is accepted as "same class" above a threshold. Each of up to 500 validation queries per class gets one "same" trial (its true class) and one "different" trial (a random wrong class). The threshold is chosen on one half of the queries and accuracy is measured on the other half.
 
@@ -171,7 +171,49 @@ AUROC by true class:
 
 Caveats: a single random set of 5 references per class and a single seed; the "different" trials use a random wrong class, which is often an easy negative (a harder test would use the most confusable class); `Near-full` has only 23 validation queries.
 
-## 6. Demo
+## 6. Final test-set evaluation
+
+The models were chosen on validation first, then each was run once on the test split (25,943 wafers; `Near-full` has only 22). Nothing was changed after seeing these numbers (`07_test_evaluation.ipynb`). The triplet model lost on validation and was not run on test.
+
+**Classification (test)**
+
+| Model | Macro-F1 | Macro PR-AUC | Accuracy | Normal wafers called defects |
+|---|---|---|---|---|
+| Small CNN (section 1) | **0.812** | **0.869** | **0.967** | about 310 of 22,115 |
+| Weighted-CE ResNet18, class head (section 5) | 0.646 | 0.811 | 0.891 | 2,360 of 22,115 (10.7%) |
+
+Validation macro-F1 was 0.819 for the CNN and 0.636 for the ResNet18, so test and validation agree.
+
+| Class | Test wafers | CNN precision / recall / F1 | ResNet18 precision / recall / F1 |
+|---|---|---|---|
+| Center | 644 | 0.948 / 0.905 / 0.926 | 0.598 / 0.947 / 0.733 |
+| Donut | 83 | 0.980 / 0.602 / 0.746 | 0.401 / 0.952 / 0.564 |
+| Edge-Loc | 779 | 0.739 / 0.843 / 0.788 | 0.463 / 0.881 / 0.607 |
+| Edge-Ring | 1,452 | 0.989 / 0.956 / 0.972 | 0.984 / 0.951 / 0.967 |
+| Loc | 539 | 0.629 / 0.772 / 0.693 | 0.297 / 0.733 / 0.422 |
+| Near-full | 22 | 0.952 / 0.909 / 0.930 | 0.468 / 1.000 / 0.638 |
+| Random | 130 | 0.879 / 0.892 / 0.885 | 0.823 / 0.500 / 0.622 |
+| Scratch | 179 | 0.605 / 0.274 / 0.377 | 0.210 / 0.676 / 0.321 |
+| none | 22,115 | 0.988 / 0.986 / 0.987 | 0.997 / 0.893 / 0.942 |
+
+- **The small CNN is the better classifier**, with a higher F1 in all nine classes. The ResNet18's square-root class weights make it over-call rare classes: its recall is high (0.95 for Center and Donut, 1.00 for Near-full) but its precision is low, and about one normal wafer in nine is flagged as a defect.
+- **Scratch is still unsolved.** The CNN finds 27% of scratches with 61% precision, the ResNet18 finds 68% with 21% precision, and both end at an F1 near 0.35.
+- This model was chosen for retrieval and verification, not classification. Its class head was not measured until this evaluation.
+
+**Retrieval (test), weighted-CE ResNet18 embedding.** Gallery = training wafers, queries = test wafers.
+
+| | R@1 | R@5 | R@10 |
+|---|---|---|---|
+| Macro | 0.811 | 0.904 | 0.924 |
+| Overall | 0.964 | 0.987 | 0.991 |
+
+Validation macro was 0.810 / 0.907 / 0.937. Per class, Recall@1 / Recall@10: Center 0.915 / 0.980, Donut 0.711 / 0.892, Edge-Loc 0.760 / 0.920, Edge-Ring 0.965 / 0.989, Loc 0.696 / 0.905, Near-full 1.000 / 1.000, Random 0.792 / 0.923, Scratch 0.475 / 0.709, none 0.985 / 0.999. Recall@1 is the recall of a 1-nearest-neighbor classifier, so it does not show false alarms.
+
+**Verification (test), same protocol as section 5:** AUROC **0.975**, accuracy **0.917** (validation 0.976 and 0.920). AUROC by true class: Center 0.998, Donut 0.988, Edge-Loc 0.965, Edge-Ring 0.997, Loc 0.906, Near-full 1.000, Random 0.843, Scratch 0.958, none 0.993.
+
+Caveats: one seed per model; the test split is random by wafer like validation, so the lot caveat in the limitations applies to it too; the verification test uses one random reference set and easy random negatives; `Near-full` has 22 test wafers.
+
+## 7. Demo
 
 A Gradio app (`06_demo.ipynb`) combines the models. Upload a wafer map image (dark = outside the wafer, gray = working die, white = failed die) or click an example, and it shows:
 
@@ -187,14 +229,15 @@ An uploaded image is converted back into a 0/1/2 wafer map (resized to 64x64 wit
 
 The two examples show that the anomaly score and the classifier can disagree. The Edge-Ring wafer is predicted with 100% probability, all five neighbors are Edge-Ring, and its anomaly score is higher than that of 98% of normal wafers. The Scratch wafer is also classified with confidence (96%) and all five neighbors are scratches, but its anomaly score is higher than only 33% of normal wafers: the autoencoder alone would not flag it, in line with its Scratch AUROC of 0.508 (section 2). These are two examples, not a measured result.
 
-Demo limits: the probabilities come from a class-weighted classifier and are not calibrated, and confident answers can be wrong (in one sanity check, a different validation Edge-Ring wafer was labeled Edge-Loc with probability 0.94, with mixed neighbors). The app runs in a notebook with a temporary public link; a CPU is enough, because only the one-time embedding of the gallery (about 14 minutes on a CPU) is slow, and it is saved to a file.
+Demo limits: the class label comes from the ResNet18's class head, which over-calls rare classes (test macro-F1 0.646, section 6; the small CNN is the better classifier). The probabilities are not calibrated, and confident answers can be wrong (in one sanity check, a different validation Edge-Ring wafer was labeled Edge-Loc with probability 0.94, with mixed neighbors). The app runs in a notebook with a temporary public link; a CPU is enough, because only the one-time embedding of the gallery (about 14 minutes on a CPU) is slow, and it is saved to a file.
 
 ## Key takeaways
 
 - Large, distinctive defects (Edge-Ring, Random, Near-full, Donut) are easy for every method.
-- Subtle, local defects (Scratch, Loc, Edge-Loc) are hard for the small CNN, the autoencoder and the triplet embeddings. A ResNet18 trained as a weighted classifier handles them much better (section 5), which points to model capacity and input resolution as the limit, not class counts.
+- Subtle, local defects (Scratch, Loc, Edge-Loc) are hard for the small CNN, the autoencoder and the triplet embeddings. A ResNet18 trained as a weighted classifier finds more of them (Scratch recall 0.68 against 0.27 for the CNN on test) but with many false alarms (precision 0.21 against 0.61), so the F1 of Scratch stays low for both (0.32 and 0.38). The class weights trade precision for recall, and Scratch is unsolved.
 - Accuracy and overall Recall@1 hide this because of the 85% normal class; macro-F1, PR-AUC and per-class recall do not.
-- A plain weighted-cross-entropy ResNet18 gave much better embeddings than every triplet-loss variant (macro Recall@1 0.810 vs 0.559) and verifies same-or-different with 5 references at AUROC 0.976.
+- A plain weighted-cross-entropy ResNet18 gave much better embeddings than every triplet-loss variant (macro Recall@1 0.810 vs 0.559) and verifies same-or-different with 5 references at AUROC 0.976 (test: macro Recall@1 0.811, AUROC 0.975).
+- The best embedding is not the best classifier. On test the small CNN has macro-F1 0.812, while the ResNet18's class head has 0.646 because its class weights make it flag 10.7% of normal wafers as defects. The ResNet18 was chosen for retrieval and verification, and its class head was only measured at the final evaluation.
 - Several results are honest negatives: aggressive class weights hurt, and triplet embeddings only matched pretrained ImageNet features and lost to the classifier. The triplet failure and its learning-rate cause are kept in the notebooks.
 
 ## Repository layout
@@ -206,6 +249,7 @@ Demo limits: the probabilities come from a class-weighted classifier and are not
 04_embeddings.ipynb         triplet ResNet18, t-SNE, FAISS retrieval, IVF
 05-ablations.ipynb          embedding size, margin, triplet vs weighted CE, verification test
 06_demo.ipynb               Gradio demo: predicted class, similar wafers, anomaly score
+07_test_evaluation.ipynb    final test-set evaluation: classification, retrieval, verification
 results/                    result tables, figures and demo screenshots
 notes.md                    what broke and why, per day
 README.md                   this file
@@ -216,8 +260,8 @@ README.md                   this file
 Run in Google Colab with a T4 GPU, in notebook order.
 
 1. Notebook 01 downloads the dataset with the Kaggle API (`kaggle datasets download -d qingyi/wm811k-wafer-map`), builds the labeled set, resizes to 64x64 and saves `wafers_64.npz` and `splits.npz` to Google Drive (`wafer_project/`).
-2. Notebooks 02 to 06 load those two files. No notebook needs the 2 GB original file again. Notebook 05 was run on a Kaggle GPU, with the two files uploaded as a private Kaggle dataset.
-3. Notebook 06 also needs two saved model files: `ae.pt` (notebook 03) and `abl_weighted_ce.pt` (notebook 05, copied from Kaggle to Drive). It runs on a CPU.
+2. Notebooks 02 to 07 load those two files. No notebook needs the 2 GB original file again. Notebook 05 was run on a Kaggle GPU, with the two files uploaded as a private Kaggle dataset.
+3. Notebook 06 also needs two saved model files: `ae.pt` (notebook 03) and `abl_weighted_ce.pt` (notebook 05, copied from Kaggle to Drive). It runs on a CPU. Notebook 07 needs `cnn_baseline.pt` (notebook 02) and `abl_weighted_ce.pt`, and a GPU, because it embeds all 121,065 training wafers.
 4. Libraries: PyTorch, torchvision, scikit-learn, pandas, matplotlib, OpenCV, `faiss-cpu`, `gradio`.
 
 Data and model weights are not stored in this repository.
@@ -230,10 +274,11 @@ Data and model weights are not stored in this repository.
 - `Near-full` has only 23 validation and 22 test wafers, so its scores are noisy.
 - The triplet-vs-classifier comparison changes several things at once (loss, learning rate, batch composition), so it shows that the classifier is better in practice here, not why.
 - The verification test uses one random reference set per class and easy random negatives, so its accuracy is likely optimistic.
-- **The split is random by wafer, not grouped by lot.** Wafers from the same lot often look alike, so near-duplicates can sit in both train and validation (in the demo, one validation wafer had a training neighbor with similarity 1.0). This could make the validation numbers optimistic, retrieval and verification most of all. The size of the effect has not been measured. The dataset has a `lotName` column, so a lot-grouped split is possible.
-- Model selection (epoch and method) used the validation set. The final chosen model will be evaluated once on the test set.
+- **The split is random by wafer, not grouped by lot.** Wafers from the same lot often look alike, so near-duplicates can sit in both train and validation or test (in the demo, one validation wafer had a training neighbor with similarity 1.0). This could make the validation and test numbers optimistic, retrieval and verification most of all. The size of the effect has not been measured. The dataset has a `lotName` column, so a lot-grouped split is possible.
+- Model selection (epoch and method) used the validation set. The test set was used once per model, after the choices were made (sections 2 and 6).
+- The triplet model and the imbalance variants were not run on the test set; they are reported on validation only.
 
 ## Still to do
 
-- Final evaluation of the chosen model on the test set (classification metrics and retrieval), run once.
+- Fix the false alarms of the ResNet18's class head: a k-nearest-neighbor vote on the embeddings, or a bias correction of the class scores, chosen on validation and then evaluated once on test as a second version.
 - Optional: repeat the evaluation with a lot-grouped split to measure the leakage effect, repeat key runs with several seeds, a harder verification test with confusable negatives, initialising the embedding network from pretrained weights, flip and 90 degree rotation augmentation, and a look at how the resize treats scratches.

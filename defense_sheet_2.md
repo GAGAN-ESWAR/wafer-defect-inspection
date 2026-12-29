@@ -4,7 +4,7 @@ How to use: say the 30-second version out loud, know the numbers in section 7, t
 
 ## 0. The 30-second version
 
-I worked on WM-811K, a dataset of semiconductor wafer maps (a pass/fail grid for every die on a wafer). I built three things: a classifier for the defect pattern, an autoencoder that flags unusual wafers after seeing only normal ones, and a similarity search that finds past wafers that look alike. 85% of the wafers are normal, so I judged everything by macro-F1, PR-AUC and per-class recall, never accuracy. Large defects are easy for every method. Thin or local ones (Scratch, Loc, Edge-Loc) are hard, and a ResNet18 trained as a weighted classifier gave far better embeddings than triplet loss (macro Recall@1 0.81 against 0.56). I also built a small Gradio demo that shows the predicted class, the five most similar wafers and an anomaly score.
+I worked on WM-811K, a dataset of semiconductor wafer maps (a pass/fail grid for every die on a wafer). I built three things: a classifier for the defect pattern, an autoencoder that flags unusual wafers after seeing only normal ones, and a similarity search that finds past wafers that look alike. 85% of the wafers are normal, so I judged everything by macro-F1, PR-AUC and per-class recall, never accuracy. Large defects are easy for every method. Thin or local ones (Scratch, Loc, Edge-Loc) are hard, and a ResNet18 trained as a weighted classifier gave far better embeddings than triplet loss (macro Recall@1 0.81 against 0.56). On the held-out test set the best embedding and the best classifier turned out to be different models: the ResNet18 for retrieval (test macro Recall@1 0.811), the small CNN for classification (test macro-F1 0.812 against 0.646). I also built a small Gradio demo that shows the predicted class, the five most similar wafers and an anomaly score.
 
 ## 1. Problem
 
@@ -17,7 +17,7 @@ I worked on WM-811K, a dataset of semiconductor wafer maps (a pass/fail grid for
 - 172,950 labeled wafers, 9 classes. `none` is 147,431 (85.2%); `Near-full` has only 149.
 - 346 different grid sizes, so everything is resized to 64x64 with nearest-neighbor interpolation. Reason: the values are categories (0 outside, 1 working, 2 failed), and averaging would create meaningless in-between values.
 - Stratified 70/15/15 split (seed 42), so each split keeps the class proportions. Train 121,065, validation 25,942, test 25,943.
-- Validation is for choices (epoch, method). The test set is touched once at the end. So far it has been used once, for the autoencoder AUROC.
+- Validation is for choices (epoch, method). The test set was touched once per model at the end, after the choices were made (autoencoder, small CNN, weighted-CE ResNet18), and nothing was changed after seeing the numbers. Test and validation agreed (CNN macro-F1 0.812 vs 0.819, ResNet18 retrieval 0.811 vs 0.810).
 
 ## 3. Why each model
 
@@ -27,7 +27,7 @@ I worked on WM-811K, a dataset of semiconductor wafer maps (a pass/fail grid for
 | Imbalance | Weighted loss, undersampling, focal loss | `none` is 85%, so test the standard fixes | None clearly beat the baseline (macro-F1 0.750 to 0.814) |
 | Anomaly | Conv autoencoder (64-d bottleneck), trained on normal wafers only | Defects are rare and varied, so learn "normal" and score the reconstruction error | Test AUROC 0.794 |
 | Embeddings | ResNet18 with triplet loss, batch-hard mining | Retrieval needs a space where similar wafers are close, not a fixed class list | Macro R@1 0.544, same as raw ImageNet features (0.540) |
-| Embeddings, second try | ResNet18 trained as a weighted classifier (square-root weights), 128-d layer as the embedding | Triplet loss lost to the baseline, so test the simplest alternative | Macro R@1 0.810 |
+| Embeddings, second try | ResNet18 trained as a weighted classifier (square-root weights), 128-d layer as the embedding | Triplet loss lost to the baseline, so test the simplest alternative | Macro R@1 0.810 (test 0.811); as a classifier only macro-F1 0.646 on test |
 | Search | FAISS exact and IVF | Nearest-neighbor search must be fast over 120k vectors | IVF 0.77 s against 32 s exact, with the same class recall |
 
 ## 4. Why these metrics
@@ -45,7 +45,8 @@ I worked on WM-811K, a dataset of semiconductor wafer maps (a pass/fail grid for
 3. **The autoencoder is blind to thin defects.** Scratch AUROC is 0.508 (chance). The score is mostly a count of failed dies. Best validation AUROC was at epoch 1: lower training error did not mean better detection.
 4. **Triplet training collapsed** (margin 0.2, learning rate 1e-3). The loss stuck near 0.18 and the average between-class distance (0.08) was below the margin. I found it by printing within-class and between-class distances. I changed to a soft margin and learning rate 1e-4 at the same time. The later ablation showed the learning rate was the main cause (margin 0.2 trains fine at 1e-4, single seed).
 5. **Triplet embeddings only matched raw ImageNet features** and lost to a plain weighted classifier. Embedding size (128, 256, 512) and margin (0.1, 0.2, 0.5) made no difference beyond noise (about 0.02 at R@1).
-6. **Late catch: my split is random by wafer, not by lot.** Wafers from one lot look alike, so near-duplicates can be in both train and validation (one validation wafer had a training neighbor with similarity 1.0). My validation numbers, retrieval most of all, may be optimistic. I have not measured how much.
+6. **The best embedding was a poor classifier.** The weighted-CE ResNet18 won on retrieval and verification, but on test its class head has macro-F1 0.646 against 0.812 for the small CNN. The square-root weights make it over-call rare classes: recall is high (Scratch 0.68) but precision is low (0.21), and 2,360 of 22,115 normal wafers (10.7%) are flagged as defects. I chose it on retrieval and never measured its class head until the final run. I should have checked it on validation first.
+7. **Late catch: my split is random by wafer, not by lot.** Wafers from one lot look alike, so near-duplicates can be in both train and validation (one validation wafer had a training neighbor with similarity 1.0). My validation numbers, retrieval most of all, may be optimistic. I have not measured how much.
 
 ## 6. Questions I should expect
 
@@ -74,7 +75,13 @@ For most anchors the batch-hard triplet is violated by a wide gap, and the gradi
 A hit means at least one of the top K neighbors has the true class. Macro is the mean over classes. Overall R@1 is 0.902, but 85% of queries are `none`, so the number hides that Scratch is at 0.10 for the triplet model.
 
 **Why validation and test?**
-I chose epochs and methods using validation, so validation is slightly optimistic. The test set is used once at the end for an honest estimate.
+I chose epochs and methods using validation, so validation is slightly optimistic. The test set is used once per model at the end for an honest estimate. Here the two agreed closely, for example CNN macro-F1 0.819 on validation and 0.812 on test.
+
+**Which of your models is the best?**
+It depends on the job. For classification the small CNN (test macro-F1 0.812, accuracy 0.967). For retrieval and same-or-different verification the weighted-CE ResNet18 (test macro Recall@1 0.811, verification AUROC 0.975). I did not expect the split, and I report it as a finding: the model that makes the best embedding makes a worse classifier because of its class weights.
+
+**Is the ResNet18 better at scratches?**
+It finds more of them (recall 0.68 against 0.27 on test) but with many false alarms (precision 0.21 against 0.61), so the F1 is no better (0.32 against 0.38). Scratch is unsolved with both.
 
 **How could your results be optimistic?**
 Lot leakage in the split, model selection on the validation set, a single seed per run, and a verification test with one random reference set and easy random negatives.
@@ -100,6 +107,11 @@ It runs in a notebook with a temporary public link. It uses the weighted-classif
 | Weighted CE R@1 on Edge-Loc, Loc, Scratch | 0.751, 0.664, 0.525 |
 | Verification AUROC: triplet / weighted CE | 0.820 / 0.976 |
 | IVF against exact search | 0.77 s against 32 s |
+| Test macro-F1: small CNN / ResNet18 class head | 0.812 / 0.646 |
+| Test macro PR-AUC: small CNN / ResNet18 class head | 0.869 / 0.811 |
+| Normal wafers flagged as defects (test): CNN / ResNet18 | about 310 / 2,360 of 22,115 |
+| Test retrieval, weighted CE: macro R@1 / R@5 / R@10 | 0.811 / 0.904 / 0.924 |
+| Test verification, weighted CE: AUROC / accuracy | 0.975 / 0.917 |
 | Noise level for single runs | about 0.02 |
 
 ## 8. What I would change
@@ -110,4 +122,5 @@ It runs in a notebook with a temporary public link. It uses the weighted-classif
 4. **A harder verification test** with confusable negatives (for example Edge-Loc against Edge-Ring) and several reference sets.
 5. **Pretrained initialisation and augmentation** (flips, 90 degree rotations) for the embedding network.
 6. **Check the resize on scratches**, and try a higher resolution, since thin defects are the weak spot.
-7. **Final one-time test evaluation** of the chosen model, then calibrated probabilities and a threshold for flagging a wafer.
+7. **Fix the false alarms of the ResNet18's class head** with a k-nearest-neighbor vote on its embeddings or a bias correction of its class scores, chosen on validation and then evaluated once on test as version 2. Then calibrated probabilities and a threshold for flagging a wafer.
+8. **Measure the class head on validation before choosing a model for a role**, not only the metric I optimised for.
