@@ -93,7 +93,7 @@ IVF clusters the vectors into cells (256 here) and searches only the `nprobe` ne
 The maps hold categories, and nearest-neighbor keeps the values exactly 0, 1 and 2. A drawback: it can lose very thin defects, and I have not checked the effect on scratches.
 
 **Is the demo deployed?**
-It runs in a notebook with a temporary public link. It uses the weighted-classifier ResNet18 for the class and the similar wafers, and the autoencoder for the anomaly score.
+It runs in a notebook with a temporary public link. It uses the small CNN for the class (the better classifier on test), the weighted-classifier ResNet18 embedding for the similar wafers, and the autoencoder for the anomaly score. I put the CNN in after the test run showed that the ResNet18's class head over-calls rare classes. The side effect is that it misses more scratches, so the neighbor panel is worth reading next to the label.
 
 ## 7. Numbers to remember
 
