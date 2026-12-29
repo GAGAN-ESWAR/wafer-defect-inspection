@@ -217,8 +217,8 @@ Caveats: one seed per model; the test split is random by wafer like validation, 
 
 A Gradio app (`06_demo.ipynb`) combines the models. Upload a wafer map image (dark = outside the wafer, gray = working die, white = failed die) or click an example, and it shows:
 
-- **Predicted class:** the top 3 classes with probabilities, from the weighted-cross-entropy ResNet18 (section 5).
-- **Top-5 similar wafers:** the 5 nearest labeled training wafers by cosine similarity in the 128-number embedding, with their class and similarity. The gallery holds 23,863 wafers: every defective training wafer plus 6,000 random normal ones, so that normal wafers (85% of the data) do not crowd out the rare classes.
+- **Predicted class:** the top 3 classes with probabilities, from the small CNN (section 1), which is the better classifier on test (section 6).
+- **Top-5 similar wafers:** the 5 nearest labeled training wafers by cosine similarity in the 128-number embedding of the weighted-cross-entropy ResNet18 (section 5), with their class and similarity. The gallery holds 23,863 wafers: every defective training wafer plus 6,000 random normal ones, so that normal wafers (85% of the data) do not crowd out the rare classes.
 - **Anomaly score:** the autoencoder's reconstruction error (section 2), shown as the share of 3,000 normal validation wafers that have a lower error (for reference, median error 0.0167 and 99th percentile 0.0343).
 
 An uploaded image is converted back into a 0/1/2 wafer map (resized to 64x64 with nearest-neighbor, then thresholded). Converting a wafer map to an image and back returns the identical map. The built-in examples are validation wafers, one per class.
@@ -227,9 +227,9 @@ An uploaded image is converted back into a 0/1/2 wafer map (resized to 64x64 wit
 
 ![Demo, Edge-Ring example](results/demo_edge_ring.png)
 
-The two examples show that the anomaly score and the classifier can disagree. The Edge-Ring wafer is predicted with 100% probability, all five neighbors are Edge-Ring, and its anomaly score is higher than that of 98% of normal wafers. The Scratch wafer is also classified with confidence (96%) and all five neighbors are scratches, but its anomaly score is higher than only 33% of normal wafers: the autoencoder alone would not flag it, in line with its Scratch AUROC of 0.508 (section 2). These are two examples, not a measured result.
+The two examples show that the anomaly score and the classifier can disagree. The Edge-Ring wafer is predicted with 100% probability, all five neighbors are Edge-Ring, and its anomaly score is higher than that of 98% of normal wafers. The Scratch wafer is classified as Scratch with less confidence (63%, with 37% for Loc) and all five neighbors are scratches, but its anomaly score is higher than only 33% of normal wafers: the autoencoder alone would not flag it, in line with its Scratch AUROC of 0.508 (section 2). These are two examples, not a measured result.
 
-Demo limits: the class label comes from the ResNet18's class head, which over-calls rare classes (test macro-F1 0.646, section 6; the small CNN is the better classifier). The probabilities are not calibrated, and confident answers can be wrong (in one sanity check, a different validation Edge-Ring wafer was labeled Edge-Loc with probability 0.94, with mixed neighbors). The app runs in a notebook with a temporary public link; a CPU is enough, because only the one-time embedding of the gallery (about 14 minutes on a CPU) is slow, and it is saved to a file.
+Demo limits: the class label comes from the small CNN, which misses many scratches (test recall 0.27, section 6), and its probabilities are not calibrated. In a sanity check on other validation wafers, one Scratch wafer was labeled Loc (0.84) although four of its five neighbors were scratches, and one Edge-Ring wafer was labeled Edge-Loc (0.93) with mixed neighbors, so the neighbor panel is worth reading next to the label. The app runs in a notebook with a temporary public link; a CPU is enough, because only the one-time embedding of the gallery (about 14 minutes on a CPU) is slow, and it is saved to a file.
 
 ## Key takeaways
 
@@ -261,7 +261,7 @@ Run in Google Colab with a T4 GPU, in notebook order.
 
 1. Notebook 01 downloads the dataset with the Kaggle API (`kaggle datasets download -d qingyi/wm811k-wafer-map`), builds the labeled set, resizes to 64x64 and saves `wafers_64.npz` and `splits.npz` to Google Drive (`wafer_project/`).
 2. Notebooks 02 to 07 load those two files. No notebook needs the 2 GB original file again. Notebook 05 was run on a Kaggle GPU, with the two files uploaded as a private Kaggle dataset.
-3. Notebook 06 also needs two saved model files: `ae.pt` (notebook 03) and `abl_weighted_ce.pt` (notebook 05, copied from Kaggle to Drive). It runs on a CPU. Notebook 07 needs `cnn_baseline.pt` (notebook 02) and `abl_weighted_ce.pt`, and a GPU, because it embeds all 121,065 training wafers.
+3. Notebook 06 also needs three saved model files: `ae.pt` (notebook 03), `cnn_baseline.pt` (notebook 02) and `abl_weighted_ce.pt` (notebook 05, copied from Kaggle to Drive). It runs on a CPU, or on a GPU for a faster gallery embedding. Notebook 07 needs `cnn_baseline.pt` (notebook 02) and `abl_weighted_ce.pt`, and a GPU, because it embeds all 121,065 training wafers.
 4. Libraries: PyTorch, torchvision, scikit-learn, pandas, matplotlib, OpenCV, `faiss-cpu`, `gradio`.
 
 Data and model weights are not stored in this repository.
